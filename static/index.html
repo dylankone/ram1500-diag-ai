@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Ram 1500 eTorque AI Diagnostic Companion</title>
+  <style>
+    :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; --warn:#d29922; --bad:#f85149; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+    header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; padding:14px 20px; background:var(--card); border-bottom:1px solid var(--border); }
+    header h1 { margin:0; font-size:18px; }
+    .badge { padding:4px 10px; border-radius:999px; font-size:12px; border:1px solid var(--border); background:#0d1117; }
+    .badge.ok { border-color:var(--ok); color:var(--ok); }
+    .controls { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    select, button, input, textarea { background:#0d1117; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:7px 10px; font:inherit; }
+    button { cursor:pointer; background:#21262d; }
+    button.primary { background:#1f6feb; border-color:#388bfd; font-weight:600; }
+    button:hover { filter:brightness(1.1); }
+    main { max-width:1280px; margin:0 auto; padding:18px; display:grid; gap:16px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:12px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; }
+    .metric-label { font-size:12px; color:var(--muted); margin-bottom:6px; }
+    .metric-val { font-size:26px; font-weight:700; letter-spacing:-0.5px; }
+    .metric-unit { font-size:12px; color:var(--muted); margin-left:4px; }
+    .two-col { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    @media (max-width:900px) { .two-col { grid-template-columns:1fr; } }
+    h2 { margin:0 0 10px; font-size:15px; }
+    .dtc { padding:8px 10px; border-radius:8px; border:1px solid var(--border); margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+    .dtc.stored { border-left:4px solid var(--bad); }
+    .dtc.pending { border-left:4px solid var(--warn); }
+    .mono { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
+    pre { white-space:pre-wrap; word-break:break-word; background:#0d1117; border:1px solid var(--border); border-radius:8px; padding:12px; max-height:380px; overflow:auto; font-size:13px; line-height:1.45; }
+    .muted { color:var(--muted); font-size:12px; }
+    .tag { display:inline-block; padding:2px 8px; border-radius:6px; background:#0d1117; border:1px solid var(--border); font-size:11px; margin:2px 4px 2px 0; }
+  </style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Ram 1500 eTorque AI Diagnostic Companion</h1>
+    <div class="muted">2021 Ram 1500 Big Horn • 5.7L HEMI eTorque (DT) • Clean-Room OBD-II + Local Ollama RAG</div>
+  </div>
+  <div class="controls">
+    <span id="statusBadge" class="badge ok">SIMULATOR</span>
+    <select id="portSelect"></select>
+    <button onclick="connectUsb()">Connect USB</button>
+    <button onclick="useSim()">Simulator</button>
+  </div>
+</header>
+
+<main>
+  <section class="grid" id="metrics"></section>
+
+  <section class="two-col">
+    <div class="card">
+      <h2>Fault Codes (DTCs)</h2>
+      <div id="dtcs"><span class="muted">Loading…</span></div>
+    </div>
+    <div class="card">
+      <h2>Import AlfaOBD / OBD Log (.csv / .txt)</h2>
+      <div class="controls">
+        <input type="file" id="logFile" accept=".csv,.txt,.log" />
+        <button onclick="uploadLog()">Parse Log</button>
+      </div>
+      <div id="logResult" class="muted" style="margin-top:10px;">No log uploaded yet.</div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Truck Manuals &amp; Knowledge Base (Local RAG — <span class="mono">nomic-embed-text</span>)</h2>
+    <div class="controls">
+      <input type="file" id="manualFile" accept=".pdf,.txt,.md" />
+      <button onclick="uploadManual()">Upload &amp; Index</button>
+      <button onclick="reindexManuals()">Reindex Folder</button>
+    </div>
+    <div id="manualStatus" class="muted" style="margin-top:10px;">Loading index status…</div>
+  </section>
+
+  <section class="card">
+    <h2>Local AI Diagnostic Copilot (Ollama + RAG)</h2>
+    <div class="controls" style="margin-bottom:10px;">
+      <select id="modelSelect"></select>
+      <input id="question" style="flex:1; min-width:260px;" value="Review the live telemetry, DTCs, and manual references. What should I check first on my 2021 Ram 1500 eTorque?" />
+      <button class="primary" id="askBtn" onclick="askAI()">Analyze Now</button>
+    </div>
+    <pre id="aiOut">Click "Analyze Now" to send current telemetry + DTCs + retrieved manual references to your local RTX 4090 Ollama model.</pre>
+    <div id="ragSources" class="muted" style="margin-top:6px;"></div>
+  </section>
+</main>
+
+<script>
+const FIELDS = [
+  ["rpm", "RPM", ""], ["speed_mph", "Speed", "mph"],
+  ["coolant_f", "Coolant", "°F"], ["oil_temp_f", "Oil Temp", "°F"],
+  ["intake_f", "Intake Air", "°F"], ["battery_v", "Battery", "V"],
+  ["engine_load_pct", "Engine Load", "%"], ["throttle_pct", "Throttle", "%"],
+  ["stft_b1_pct", "STFT B1", "%"], ["ltft_b1_pct", "LTFT B1", "%"],
+  ["stft_b2_pct", "STFT B2", "%"], ["ltft_b2_pct", "LTFT B2", "%"],
+];
+
+async function refreshPorts() {
+  const r = await fetch("/api/ports"); const d = await r.json();
+  const sel = document.getElementById("portSelect");
+  sel.innerHTML = d.ports.length
+    ? d.ports.map(p => `<option value="${p.device}">${p.device} ${p.description}</option>`).join("")
+    : `<option value="">No USB adapter detected</option>`;
+}
+
+async function refreshModels() {
+  const r = await fetch("/api/models"); const d = await r.json();
+  const sel = document.getElementById("modelSelect");
+  const list = d.models.length ? d.models : [d.default];
+  sel.innerHTML = list.map(m => `<option value="${m}" ${m === d.default ? "selected" : ""}>${m}</option>`).join("");
+}
+
+async function refreshManuals() {
+  const r = await fetch("/api/manuals/status"); const d = await r.json();
+  const tags = (d.indexed_files || []).map(f => `<span class="tag">${f}</span>`).join("");
+  document.getElementById("manualStatus").innerHTML = d.indexed
+    ? `<b>Indexed:</b> ${d.chunk_count} chunk(s) using <span class="mono">${d.embed_model}</span><div style="margin-top:6px;">${tags}</div>`
+    : `Not indexed yet. Drop PDF/TXT/MD manuals into <span class="mono">manuals/</span> or upload above.`;
+}
+
+async function uploadManual() {
+  const f = document.getElementById("manualFile").files[0];
+  if (!f) return alert("Pick a .pdf, .txt, or .md manual first.");
+  document.getElementById("manualStatus").textContent = "Indexing " + f.name + " with nomic-embed-text…";
+  const fd = new FormData(); fd.append("file", f);
+  await fetch("/api/manuals/upload", { method:"POST", body:fd });
+  refreshManuals();
+}
+
+async function reindexManuals() {
+  document.getElementById("manualStatus").textContent = "Reindexing manuals/ folder…";
+  await fetch("/api/manuals/reindex", { method:"POST" });
+  refreshManuals();
+}
+
+async function refreshLive() {
+  const r = await fetch("/api/live"); const d = await r.json();
+  const badge = document.getElementById("statusBadge");
+  badge.textContent = d.mode === "usb" ? `USB (${d.port})` : "SIMULATOR";
+  document.getElementById("metrics").innerHTML = FIELDS.map(([k, label, unit]) => `
+    <div class="card">
+      <div class="metric-label">${label}</div>
+      <div class="metric-val">${d[k] !== undefined ? d[k] : "--"}<span class="metric-unit">${unit}</span></div>
+    </div>
+  `).join("");
+}
+
+async function refreshDtcs() {
+  const r = await fetch("/api/dtcs"); const d = await r.json();
+  const all = [...(d.stored || []), ...(d.pending || [])];
+  document.getElementById("dtcs").innerHTML = all.length
+    ? all.map(x => `<div class="dtc ${x.status}"><div><span class="mono"><b>${x.code}</b></span> — ${x.description}</div><span class="badge">${x.status}</span></div>`).join("")
+    : `<span class="badge ok">No DTCs</span>`;
+}
+
+async function connectUsb() {
+  const port = document.getElementById("portSelect").value;
+  if (!port) return alert("Plug in a USB OBD-II adapter first.");
+  await fetch("/api/mode", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ mode:"usb", port }) });
+  refreshLive(); refreshDtcs();
+}
+
+async function useSim() {
+  await fetch("/api/mode", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ mode:"sim" }) });
+  refreshLive(); refreshDtcs();
+}
+
+async function uploadLog() {
+  const f = document.getElementById("logFile").files[0];
+  if (!f) return alert("Pick a .csv or .txt log first.");
+  const fd = new FormData(); fd.append("file", f);
+  const r = await fetch("/api/upload-log", { method:"POST", body:fd });
+  const d = await r.json();
+  document.getElementById("logResult").innerHTML =
+    `Parsed <b>${d.filename}</b> (${d.lines} lines, ${d.row_count} rows) • DTCs found: <span class="mono">${d.dtcs_found.join(", ") || "none"}</span>`;
+}
+
+async function askAI() {
+  const btn = document.getElementById("askBtn");
+  const out = document.getElementById("aiOut");
+  const src = document.getElementById("ragSources");
+  btn.disabled = true; out.textContent = "Searching manuals & analyzing with local Ollama on RTX 4090…"; src.textContent = "";
+  try {
+    const r = await fetch("/api/ai/analyze", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({
+        question: document.getElementById("question").value,
+        model: document.getElementById("modelSelect").value,
+      }),
+    });
+    const d = await r.json();
+    out.textContent = `[${d.model}${d.eval_count ? ` • ${d.eval_count} tokens in ${d.eval_duration_ms}ms` : ""}]\n\n${d.response}`;
+    if (d.rag_sources && d.rag_sources.length) {
+      src.innerHTML = "<b>RAG Sources Cited:</b> " + d.rag_sources.map(s => `<span class="tag">${s.source} #${s.chunk} (${s.score})</span>`).join("");
+    }
+  } catch (e) {
+    out.textContent = "Error: " + e;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+refreshPorts(); refreshModels(); refreshManuals(); refreshLive(); refreshDtcs();
+setInterval(refreshLive, 1500);
+</script>
+</body>
+</html>

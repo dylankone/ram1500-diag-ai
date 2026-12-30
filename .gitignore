@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+logs/*
+manuals/*
+!logs/.gitkeep
+!manuals/.gitkeep
+!manuals/2021_ram1500_etorque_quickref.md
+.env
