@@ -32,6 +32,8 @@ class ConnectRequest(BaseModel):
 class AnalyzeRequest(BaseModel):
     question: str = "Review the current telemetry and fault codes. What should I check first?"
     model: str | None = None
+    live: dict[str, Any] | None = None
+    dtcs: dict[str, Any] | None = None
 
 
 @app.get("/api/ports")
@@ -90,8 +92,8 @@ async def api_upload_log(file: UploadFile = File(...)):
 
 @app.post("/api/ai/analyze")
 async def api_analyze(req: AnalyzeRequest):
-    live = obd.read_live()
-    dtcs = obd.read_dtcs()
+    live = req.live if req.live is not None else obd.read_live()
+    dtcs = req.dtcs if req.dtcs is not None else obd.read_dtcs()
     return await ai_diag.analyze(
         question=req.question,
         live=live,
