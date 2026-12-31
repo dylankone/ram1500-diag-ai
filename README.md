@@ -57,6 +57,19 @@ For plug-and-play access to `/dev/ttyUSB0` (OBDLink EX/SX/MX+, ELM327, STN) with
 sudo usermod -aG dialout "$USER"
 ```
 
+
+## Android Companion App (`mobile/`)
+A rootless Kotlin + Material 3 Android app that reads live OBD-II PIDs and DTCs over a standard **USB-C to USB-A adapter** (`usb-serial-for-android`: FTDI, CP210x, CH340, PL2303) and sends snapshots over **Tailscale / LAN** to this server's `/api/ai/analyze` endpoint for full Ollama + manual RAG diagnostics on your phone.
+
+- **Features:** USB-C OBDLink EX/SX/MX+ / ELM327 support, built-in simulator, offline JSON snapshot saving, Tailscale/LAN endpoint dropdown, Markdown-formatted AI diagnosis with cited manual sources, and a collapsible-style TX/RX adapter debug log.
+- **Build:**
+  ```bash
+  cd mobile
+  # Set sdk.dir in local.properties first
+  gradle assembleDebug
+  ```
+- **API:** `POST /api/ai/analyze` accepts optional `live` and `dtcs` JSON objects so the phone sends real truck readings directly to the server.
+
 ## Notes
 - Manuals you upload or place in `manuals/` are indexed locally into `data/rag_index.json` and are never sent to external cloud APIs.
 - Always follow manufacturer safety procedures when inspecting **48V eTorque** components.
